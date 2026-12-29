@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夜市貪食蛇</title>
+<style>
+:root{color-scheme:light dark;--bg:#e8eef7;--ink:#17233f;--board:#1d2b53;--grid:#26376a;--snake:#7ee0b5;--head:#f4fff9;--food:#ff6b8a;--gold:#ffd166}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1430;--ink:#e8eef7}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px 12px}
+h1{font-size:1.8rem}
+#bar{display:flex;gap:24px;font-weight:700}
+canvas{width:min(92vw,62vh,480px);aspect-ratio:1;background:var(--board);border-radius:12px;touch-action:none}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;background:var(--board);color:#fff;padding:10px 18px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#pad{display:grid;grid-template-columns:repeat(3,64px);gap:6px}
+#pad button{height:48px}
+</style>
+</head>
+<body>
+<h1>夜市貪食蛇</h1>
+<div id="bar"><span>分數 <span id="score">0</span></span><span>最高 <span id="best">0</span></span></div>
+<canvas id="c" width="400" height="400" aria-label="遊戲畫面"></canvas>
+<button id="go">開始遊戲</button>
+<div id="pad">
+<span></span><button data-d="0,-1" aria-label="上">▲</button><span></span>
+<button data-d="-1,0" aria-label="左">◀</button><button data-d="0,1" aria-label="下">▼</button><button data-d="1,0" aria-label="右">▶</button>
+</div>
+<script>
+const N=20,S=20,ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+let snake,dir,queue,food,bonus,score,timer=null,state='ready',best=0;
+try{best=+localStorage.getItem('snakeBest')||0}catch(e){}
+$('best').textContent=best;
+
+function reset(){
+  snake=[{x:8,y:10},{x:7,y:10},{x:6,y:10}];
+  dir={x:1,y:0};queue=[];score=0;bonus=null;
+  food=spot();$('score').textContent=0;
+}
+function spot(){
+  const free=[];
+  for(let x=0;x<N;x++)for(let y=0;y<N;y++){
+    const p={x,y};
+    if(!snake.some(s=>same(s,p))&&!(food&&same(food,p))&&!(bonus&&same(bonus,p)))free.push(p);
+  }
+  return free[Math.random()*free.length|0]||null;
+}
+const same=(a,b)=>a.x===b.x&&a.y===b.y;
+
+function turn(x,y){
+  if(state!=='playing')return;
+  const last=queue[queue.length-1]||dir;
+  if(queue.length<2&&x*last.x+y*last.y===0)queue.push({x,y});
+}
+function step(){
+  if(queue.length)dir=queue.shift();
+  const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+  const eat=food&&same(h,food), gold=bonus&&same(h,bonus);
+  const body=eat||gold?snake:snake.slice(0,-1);
+  if(h.x<0||h.y<0||h.x>=N||h.y>=N||body.some(s=>same(s,h)))return end('遊戲結束');
+  snake.unshift(h);
+  if(eat||gold){
+    score+=gold?5:1;$('score').textContent=score;
+    if(gold)bonus=null;
+    if(eat){
+      food=spot();
+      if(!bonus&&Math.random()<.2){const p=spot();if(p)bonus={...p,life:40}}
+    }
+  }else snake.pop();
+  if(bonus&&--bonus.life<=0)bonus=null;
+  if(!food)return end('全部吃光，你贏了');
+  draw();
+  timer=setTimeout(step,Math.max(70,150-score*3));
+}
+function cell(p,color,r){
+  ctx.fillStyle=color;ctx.beginPath();
+  ctx.arc(p.x*S+S/2,p.y*S+S/2,r,0,7);ctx.fill();
+}
+function draw(msg){
+  ctx.clearRect(0,0,400,400);
+  for(let x=0;x<N;x++)for(let y=0;y<N;y++)cell({x,y},'#26376a',1.5);
+  snake.forEach((s,i)=>cell(s,i?'#7ee0b5':'#f4fff9',9.5));
+  if(food)cell(food,'#ff6b8a',8);
+  if(bonus&&(bonus.life>12||bonus.life%2))cell(bonus,'#ffd166',9);
+  if(msg){
+    ctx.fillStyle='rgba(13,20,48,.75)';ctx.fillRect(0,150,400,100);
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 26px sans-serif';
+    ctx.fillText(msg,200,210);
+  }
+}
+function end(msg){
+  state='over';clearTimeout(timer);
+  if(score>best){best=score;$('best').textContent=best;try{localStorage.setItem('snakeBest',best)}catch(e){}}
+  $('go').textContent='再玩一次';draw(msg);
+}
+function toggle(){
+  if(state==='playing'){state='paused';clearTimeout(timer);$('go').textContent='繼續';draw('暫停中');return}
+  if(state!=='paused')reset();
+  state='playing';$('go').textContent='暫停';draw();
+  timer=setTimeout(step,150);
+}
+$('go').onclick=()=>{$('go').blur();toggle()};
+const keys={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
+addEventListener('keydown',e=>{
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  if(keys[k]){e.preventDefault();turn(...keys[k])}
+  else if(k===' '){e.preventDefault();if(!e.repeat)toggle()}
+});
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>turn(...b.dataset.d.split(',').map(Number)));
+let start;
+c.addEventListener('pointerdown',e=>start=e);
+c.addEventListener('pointerup',e=>{
+  if(!start)return;
+  const x=e.clientX-start.clientX,y=e.clientY-start.clientY;
+  if(Math.max(Math.abs(x),Math.abs(y))>20)Math.abs(x)>Math.abs(y)?turn(Math.sign(x),0):turn(0,Math.sign(y));
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='playing')toggle()});
+reset();draw('按「開始遊戲」');
+</script>
+</body>
+</html>
